@@ -12,7 +12,7 @@ const document = {
   },
   addEventListener(){}
 }
-vm.runInNewContext(app.slice(0,app.lastIndexOf('load().catch(e=>'))+`
+vm.runInNewContext(app.slice(0,app.lastIndexOf('load().catch('))+`
 loginScreen()
 assert.match($('main').innerHTML,/Sign in/)
 ws={user:{role:'reviewer',email:'a@example.com',name:'Test Admin'},projects:[],members:[{name:'Team',email:'t@example.com'}],settings:{}}
