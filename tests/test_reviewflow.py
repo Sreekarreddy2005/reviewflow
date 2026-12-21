@@ -327,6 +327,30 @@ class TeamAndLocalModel(unittest.TestCase):
                 self.assertIn(ADMIN,recipients)
                 self.assertIn('ravi@example.com',recipients)
 
+    def test_remote_worker_lease_and_complete(self):
+        import remote_worker
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(storage,'DB',Path(tmp.name)/'app.db'), \
+             patch.dict(os.environ,{'RUN_DOCKER':'0','SEND_EMAIL':'0','SECURE_COOKIE':'0','OPENAI_API_KEY':'','OPENAI_BASE_URL':'','WORKERS':'0','WORKER_TOKEN':'secret-worker-token'}):
+            with TestClient(app) as client:
+                client.headers.update({'x-reviewflow':'1'})
+                with storage.transaction() as db:
+                    storage.add_user(db,Account(name='Sreekar',email=ADMIN,password=PW,role='reviewer'),'reviewer')
+                    storage.add_user(db,Account(name='Anusha',email=OWNER,password=PW,role='submitter'),'submitter')
+                client.post('/api/login',json={'email':ADMIN,'password':PW})
+                client.post('/api/projects',json=POLICY)
+                client.post('/api/login',json={'email':OWNER,'password':PW})
+                sub=dict(payload(),archive=base64.b64encode(bundle()).decode())
+                client.post('/api/projects/1/submit',json=sub)
+                self.assertEqual(client.post('/api/worker/lease',json={}).status_code,403)
+                self.assertTrue(remote_worker.run_once(client,'','secret-worker-token'))
+                self.assertFalse(remote_worker.run_once(client,'','secret-worker-token'))
+                client.post('/api/login',json={'email':ADMIN,'password':PW})
+                info=client.get('/api/projects/1').json()
+                self.assertEqual(info['status'],'Manual review')
+                self.assertIn('0/1 acceptance checks run',info['report']['summary'])
+
 
 if __name__=='__main__':
     unittest.main()

@@ -18,11 +18,12 @@ fi
 case "${1:-demo}" in
     demo) exec "$py" demo.py ;;
     account) exec "$py" storage.py ;;
+    worker) exec "$py" remote_worker.py ;;
     serve)
         if ! "$py" -c "import storage; storage.init(); db=storage.sqlite3.connect(storage.DB); exit(0 if db.execute('SELECT 1 FROM users').fetchone() else 1)"; then
             "$py" storage.py
         fi
         exec "$py" -m uvicorn app:app --host "${HOST:-127.0.0.1}" --port "${PORT:-8000}" ;;
     test) exec "$py" -m unittest discover -s tests -v ;;
-    *) echo "Usage: bash start.sh [demo|serve|account|test]"; exit 2 ;;
+    *) echo "Usage: bash start.sh [demo|serve|worker|account|test]"; exit 2 ;;
 esac

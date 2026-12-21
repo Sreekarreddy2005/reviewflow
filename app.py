@@ -1,8 +1,9 @@
 """Run with uvicorn app:app --host 127.0.0.1 --port 8000."""
 import base64
-from contextlib import asynccontextmanager
 import hashlib
+import hmac
 import json
+from contextlib import asynccontextmanager
 import os
 import secrets
 import sqlite3
@@ -80,6 +81,13 @@ def reviewer(user=Depends(identity)):
     if user['role']!='reviewer':
         raise HTTPException(403,'Reviewer access required.')
     return user
+
+
+def worker_auth(request:Request):
+    token=os.getenv('WORKER_TOKEN','')
+    given=request.headers.get('x-worker-token','')
+    if not token or not given or not hmac.compare_digest(given,token):
+        raise HTTPException(403,'Valid worker token required.')
 
 
 @app.post('/api/login')
@@ -269,6 +277,47 @@ def retry(sid:int,user=Depends(reviewer)):
         report=json.loads(row['report'])
         if report.get('revision') and not sub['archive']:
             sub['ref']=report['revision']
-        db.execute("UPDATE submissions SET status='Queued',report=NULL,attempts=0,payload=? WHERE id=?",(json.dumps(sub),sid))
-        event(db,sid,user['email'],'Requeued',report['summary'])
+        db.execute("UPDATE submissions SET payload=?,status='Queued',report=NULL,attempts=0,lease=NULL WHERE id=?",
+                   (json.dumps(sub),sid))
+        event(db,sid,user['email'],'Requeued','Retry requested by reviewer.')
+    return {'ok':True}
+
+
+@app.post('/api/worker/lease')
+def worker_lease(_=Depends(worker_auth)):
+    with transaction() as db:
+        row=db.execute("""SELECT s.*,p.policy,p.owner FROM submissions s JOIN projects p ON s.project=p.id
+                      WHERE s.status='Queued' OR (s.status='Reviewing' AND s.lease<unixepoch())
+                      ORDER BY s.id LIMIT 1""").fetchone()
+        if not row:
+            return {'job':None}
+        sid=row['id']
+        db.execute("UPDATE submissions SET status='Reviewing',lease=unixepoch()+1200,attempts=attempts+1 WHERE id=?",(sid,))
+    return {'job':{'id':sid,'version':row['version'],'attempts':row['attempts'],'owner':row['owner'],
+                   'policy':json.loads(row['policy']),'payload':json.loads(row['payload'])}}
+
+
+@app.post('/api/worker/{sid}/complete')
+async def worker_complete(sid:int,request:Request,_=Depends(worker_auth)):
+    body=await request.json()
+    report=body['report']
+    text=body['text']
+    attempts=int(body['attempts'])
+    with transaction() as db:
+        row=db.execute('SELECT s.version,p.policy,p.owner FROM submissions s JOIN projects p ON s.project=p.id WHERE s.id=?',(sid,)).fetchone()
+        if not row:
+            raise HTTPException(404,'Submission not found.')
+        changed=db.execute("""UPDATE submissions SET status=?,report=?,lease=NULL
+                            WHERE id=? AND status='Reviewing' AND attempts=?""",
+                           (report['status'],json.dumps(report),sid,attempts+1))
+        if not changed.rowcount:
+            return {'ok':False}
+        policy=json.loads(row['policy'])
+        event(db,sid,'Review agent',report['status'],text)
+        score=report['score'] if report['score'] is not None else 'Incomplete'
+        subject=f"{policy['name']} v{row['version']} · {report['status']}"
+        notify(db,sid,row['owner'],subject,f"{subject}\nScore: {score}\n\n{text}\n\nReviewflow")
+        if report['status']=='Manual review':
+            for r in db.execute("SELECT email FROM users WHERE role='reviewer'"):
+                notify(db,sid,r['email'],subject,text)
     return {'ok':True}

@@ -61,6 +61,9 @@ def init():
     DB.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     with transaction() as db:
         db.executescript(SCHEMA)
+        if not db.execute('SELECT 1 FROM users').fetchone() and os.getenv('ADMIN_EMAIL') and os.getenv('ADMIN_PASSWORD'):
+            add_user(db,Account(email=os.environ['ADMIN_EMAIL'],name=os.getenv('ADMIN_NAME') or 'Sreekar Reddy',
+                                password=os.environ['ADMIN_PASSWORD'],role='reviewer'),'reviewer')
     DB.chmod(0o600)
 
 
