@@ -98,7 +98,7 @@ function render() {
   const user = ws.user
   $('top').innerHTML = brand + `<nav>${btn('Reviews', 'reviews', mode === 'reviews' ? 'on' : '', 'inbox')}${btn('Insights', 'insights', mode === 'insights' ? 'on' : '', 'bars')}</nav><div class="grow"></div>${btn('Refresh', 'refresh', 'bare', 'clock')}${btn(esc(user.name.split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase()), 'account', 'avatar')}<div class="name hide"><b>${esc(user.name)}</b><div class="meta">${admin() ? 'Reviewer' : 'Submitter'}</div></div>`
   const projects = ws.projects
-  const actions = admin() ? btn('Team', 'team') + btn('New project', 'create', 'dark', 'plus') : btn('My account', 'account')
+  const actions = admin() ? btn('Team', 'team') + btn('New project', 'create', 'dark', 'plus') : btn('New project', 'create', 'dark', 'plus') + btn('My account', 'account')
   $('main').innerHTML = `<div class="title row spread"><div><h1>${mode === 'reviews' ? 'Project reviews' : 'Review insights'}</h1><p class="muted">${projects.length} projects · ${projects.filter(x => x.status === 'Manual review').length} awaiting manual review</p></div><div class="row">${actions}</div></div>`
   if (ws.demo) $('main').innerHTML += '<div class="note">Temporary demo · External services disabled. Attach example.zip when submitting a revision.</div>'
   if (mode === 'insights') {
@@ -107,7 +107,7 @@ function render() {
     return
   }
   if (!projects.length) {
-    $('main').innerHTML += `<div class="card empty"><h2>${admin() ? 'Set up your first review' : 'No assignments yet'}</h2><p style="margin:12px 0 20px">${admin() ? 'Add a team member, then assign a repository and define acceptance tests.' : 'Your reviewer can assign a project from their dashboard.'}</p>${admin() ? btn(ws.members.length ? 'Create project' : 'Add team member', ws.members.length ? 'create' : 'team', 'purple', 'plus') : ''}</div>`
+    $('main').innerHTML += `<div class="card empty"><h2>${admin() ? 'Set up your first review' : 'Create your first project'}</h2><p style="margin:12px 0 20px">${admin() ? 'Add a team member, or wait for submitters to create and submit their projects.' : 'Create a project with your GitHub repository and acceptance criteria, then submit it for review.'}</p>${admin() ? btn(ws.members.length ? 'Create project' : 'Add team member', ws.members.length ? 'create' : 'team', 'purple', 'plus') : btn('Create project', 'create', 'purple', 'plus')}</div>`
     return
   }
   $('main').innerHTML += `<div class="grid ${opened ? 'opened' : ''}"><aside class="card"><div class="queue"><div class="row spread"><h3>Review queue <span class="count" id="count"></span></h3><select id="filter" class="filter" aria-label="Status"><option value="">All statuses</option>${states.map(s => `<option ${s === status ? 'selected' : ''}>${s}</option>`).join('')}</select></div><div class="row search"><label class="row grow">${icon('search')}<input id="search" type="search" value="${esc(search)}" placeholder="Search projects or people"></label></div></div><div id="items"></div></aside><article class="project"><div class="back">${btn('← Review queue', 'back', 'bare')}</div><div class="card" id="detail"></div></article></div>`
@@ -191,23 +191,28 @@ function rows(id) {
   return [...$(id).querySelectorAll('.test')].map(el => Object.fromEntries([...el.querySelectorAll('[name]')].map(x => [x.name, x.value])))
 }
 function createProject() {
-  if (!ws.members.length) { team(); return }
-  modal('Assign a project', `<form id="entry">${field('name', 'Project name')}${select('owner', 'Assigned submitter', ws.members.map(x => x.email))} ${field('repo', 'GitHub repository · https://github.com/owner/repo', '', 0, 'url')}
- <div class="row fields">${select('runtime', 'Execution profile', ['python', 'node', 'static'])}${field('entry', 'Entry point', 'main.py')}</div>
- <div class="note">Python and Node profiles run the entry point once per input and compare its output with the expected text. Static projects require manual review. Define acceptance checks before assigning the project. Policy is fixed across revisions.</div>
- <div id="checks"></div>${btn('Add acceptance check', 'addcheck', 'link', 'plus')}
- ${field('threshold', 'Approval threshold · 90–100', '90', 0, 'number')}
+  if (admin() && !ws.members.length) { team(); return }
+  const ownerField = admin() ? select('owner', 'Assigned submitter', ws.members.map(x => x.email)) : ''
+  const reviewerOpts = admin() ? `${field('threshold', 'Approval threshold · 90–100', '90', 0, 'number')}
  ${checkbox('ai', 'Enable OpenAI review. Authorized source, screenshots, tests and project descriptions will be sent to the configured model.')}
- ${checkbox('auto', 'Enable automatic approval only when all required checks and evidence pass.')}
- ${footer('Assign project')}</form>`)
+ ${checkbox('auto', 'Enable automatic approval only when all required checks and evidence pass.')}` : ''
+  modal(admin() ? 'Assign a project' : 'Create a project', `<form id="entry">${field('name', 'Project name')}${ownerField} ${field('repo', 'GitHub repository · https://github.com/owner/repo', '', 0, 'url')}
+ <div class="row fields">${select('runtime', 'Execution profile', ['static', 'python', 'node'], admin() ? 'python' : 'static')}${field('entry', 'Entry point', admin() ? 'main.py' : 'README.md')}</div>
+ <div class="note">Python and Node profiles run the entry point once per input and compare its output with the expected text. Choose static for general/web/AI projects.</div>
+ <div id="checks"></div>${btn('Add acceptance check', 'addcheck', 'link', 'plus')}
+ ${reviewerOpts}
+ ${footer(admin() ? 'Assign project' : 'Create project')}</form>`)
   addCheck()
   const f = $('entry').elements
-  f.runtime.onchange = () => { f.entry.value = f.runtime.value === 'node' ? 'main.js' : f.runtime.value === 'static' ? 'index.html' : 'main.py' }
+  f.runtime.onchange = () => { f.entry.value = f.runtime.value === 'node' ? 'main.js' : f.runtime.value === 'static' ? 'README.md' : 'main.py' }
   form(async obj => {
     let checks = rows('checks')
     if (!checks.length) throw Error('Add at least one acceptance check.')
     let { name, owner, repo, runtime, entry, threshold, ai, auto } = obj
-    let r = await api('projects', { name, owner, repo, runtime, entry, threshold: Number(threshold), ai: !!ai, auto: !!auto, checks })
+    let body = admin()
+      ? { name, owner, repo, runtime, entry, threshold: Number(threshold), ai: !!ai, auto: !!auto, checks }
+      : { name, owner: '', repo, runtime, entry, threshold: 90, ai: true, auto: false, checks }
+    let r = await api('projects', body)
     $('pop').close(); search = status = ''; mode = 'reviews'; opened = true; await load(r.id)
   })
 }

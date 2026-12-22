@@ -92,8 +92,13 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.client.get('/.env').status_code,404)
         self.post('users',{'name':'Other','email':'other@example.com','password':PW})
         self.assign()
-        self.post('projects',POLICY,403)
-        self.assertNotIn('stdin',self.client.get('/api/workspace').json()['projects'][0]['checks'][0])
+        self.post('users',{'name':'Blocked','email':'x@example.com','password':PW},403)
+        own=self.post('projects',dict(POLICY,name='Self Project',owner='other@example.com',auto=True))
+        ws_projects=self.client.get('/api/workspace').json()['projects']
+        created_self=[x for x in ws_projects if x['id']==own['id']][0]
+        self.assertEqual(created_self['owner'],OWNER)
+        self.assertFalse(created_self['auto'])
+        self.assertNotIn('stdin',ws_projects[0]['checks'][0])
         sub=payload()
         sub['archive']=base64.b64encode(bundle()).decode()
         sub['tests'][0]['result']='Fail'

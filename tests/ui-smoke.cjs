@@ -39,8 +39,11 @@ mode='reviews'
 tab=0
 ws.user.role='submitter'
 render()
-assert.doesNotMatch($('detail').innerHTML,/Request changes/)
+assert.doesNotMatch($('detail').innerHTML,/<button[^>]*>Request changes/)
+assert.match($('main').innerHTML,/New project/)
 assert.match($('detail').innerHTML,/Submit revision/)
+createProject()
+assert.doesNotMatch($('pop').innerHTML,/Assigned submitter/)
 submitProject()
 assert.match($('pop').innerHTML,/Testing and validation/)
 console.log('UI render smoke passed')

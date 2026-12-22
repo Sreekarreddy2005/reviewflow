@@ -40,7 +40,7 @@ class Check(Record):
 
 class Project(Record):
     name: Short
-    owner: Email
+    owner: Email | Literal[''] = ''
     repo: str = Field(pattern=r'^https://github\.com/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$')
     runtime: Literal["python", "node", "static"]
     entry: str = Field(default="main.py", pattern=r'^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,127}$')

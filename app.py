@@ -141,9 +141,13 @@ def create_user(payload:Account,user=Depends(reviewer)):
 
 
 @app.post('/api/projects')
-def create_project(payload:Project,user=Depends(reviewer)):
+def create_project(payload:Project,user=Depends(identity)):
+    if user['role']!='reviewer':
+        payload=payload.model_copy(update={'owner':user['email'],'auto':False,'ai':True})
+    elif not payload.owner:
+        raise HTTPException(400,'Select a team member.')
     with transaction() as db:
-        if not db.execute("SELECT 1 FROM users WHERE role='submitter' AND email=?",(payload.owner,)).fetchone():
+        if user['role']=='reviewer' and not db.execute("SELECT 1 FROM users WHERE role='submitter' AND email=?",(payload.owner,)).fetchone():
             raise HTTPException(400,'Select a team member.')
         pid=db.execute('INSERT INTO projects(owner,policy) VALUES(?,?)',(payload.owner,payload.model_dump_json())).lastrowid
     return {'id':pid}
