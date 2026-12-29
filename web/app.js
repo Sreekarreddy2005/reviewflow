@@ -129,7 +129,7 @@ function detail() {
   if (!p || !d) { $('detail').innerHTML = '<div class="empty">Select a project.</div>'; return }
   const sub = d.submission, r = d.report, s = d.status || p.status, latest = !sub || d.version === p.version
   const url = p.repo + (r?.revision && /^[a-f0-9]{40}$/.test(r.revision) ? '/tree/' + r.revision : '')
-  const title = `<div class="head row spread"><div class="row grow">${tile({ icon: (p.id - 1) % 6 }, true)}<div class="grow"><div class="row wrap"><h2>${esc(p.name)}</h2>${badge(s)}</div><div class="muted">${esc(p.ownerName)} · ${sub ? date(d.created) : 'Assigned'} · ${esc(p.runtime)}</div></div></div>${sub ? `<select class="filter" aria-label="Version" id="version">${d.versions.map(x => `<option value="${x.version}" ${x.version === d.version ? 'selected' : ''}>v${x.version}</option>`).join('')}</select>` : ''}<a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(url)}">${icon('git')} GitHub</a></div>`
+  const title = `<div class="head row spread"><div class="row grow">${tile({ icon: (p.id - 1) % 6 }, true)}<div class="grow"><div class="row wrap"><h2>${esc(p.name)}</h2>${badge(s)}</div><div class="muted">${esc(p.ownerName)} · ${sub ? date(d.created) : 'Ready to submit'} · ${esc(p.runtime)}</div></div></div>${sub ? `<select class="filter" aria-label="Version" id="version">${d.versions.map(x => `<option value="${x.version}" ${x.version === d.version ? 'selected' : ''}>v${x.version}</option>`).join('')}</select>` : ''}<a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(url)}">${icon('git')} GitHub</a></div>`
   const policy = `<div class="section"><h3>Acceptance criteria</h3>${p.checks.map((c, i) => `<p class="break">${i + 1}. ${esc(c.requirement)}</p>`).join('')}<div class="note">Threshold ${p.threshold}/100 · ${p.auto ? 'Automatic approval enabled' : 'Reviewer sign-off'} · ${p.ai ? 'AI enabled' : 'AI disabled'}<br>Entry point · ${esc(p.entry)}</div></div>`
   let content = policy, actions = ''
   if (sub) {
@@ -147,7 +147,7 @@ function detail() {
     else if (tab === 4) panel = d.events.map(x => `<div class="line"><div class="meta">v${x.version} · ${date(x.created)} · ${esc(x.actor)}</div><b>${esc(x.action)}</b><p>${esc(x.note)}</p></div>`).join('')
     else panel = `<h3>Notification outbox</h3><p class="meta">Drafts stay local. Refresh to update delivery states.</p>${d.mail.map(m => `<details class="line"><summary>${esc(m.state)} · ${esc(m.subject)}</summary><small>To ${esc(m.recipient)}</small><p>${esc(m.body)}</p>${btn('Copy email', 'copy:' + m.id, 'link')}</details>`).join('')}`
     content = `<div class="tabs">${tabs.map((t, i) => btn(t, 'tab:' + i, tab === i ? 'on' : '')).join('')}</div><div class="body">${panel}</div>`
-  } else content = `<div class="body"><p>${admin() ? 'Waiting for the assigned team member to submit.' : 'Read the acceptance criteria before submitting.'}</p>${policy}</div>`
+  } else content = `<div class="body">${!admin() ? `<div class="note row spread"><span>Project created. Complete the submission form to send it for review.</span>${btn('Submit for review', 'submit', 'purple', 'plus')}</div>` : '<p>Waiting for the team member to submit.</p>'}${policy}</div>`
   if (!latest) actions = btn('Back to latest', 'latest')
   else if (!admin() && !busy(s)) actions = btn(sub ? 'Submit revision' : 'New submission', 'submit', 'dark', 'plus')
   else if (admin() && sub && !busy(s) && !['Approved', 'Rejected'].includes(s)) {
@@ -214,6 +214,7 @@ function createProject() {
       : { name, owner: '', repo, runtime, entry, threshold: 90, ai: true, auto: false, checks }
     let r = await api('projects', body)
     $('pop').close(); search = status = ''; mode = 'reviews'; opened = true; await load(r.id)
+    if (!admin()) submitProject()
   })
 }
 function addTest(t = {}) {
